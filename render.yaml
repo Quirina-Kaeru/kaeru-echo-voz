@@ -1,0 +1,10 @@
+# Render free (sem cartão) — blueprint pronto, NÃO aplicado
+services:
+  - type: web
+    name: echo-voz
+    runtime: docker
+    plan: free
+    healthCheckPath: /saude
+    envVars:
+      - key: PORT
+        value: "7860"
