@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
 RUN pip install --no-cache-dir piper-tts==1.9.2
 WORKDIR /app
 # Modelo Piper pt-BR Faber (61 MB) — baixar na build ou copiar do repo
-COPY modelo/pt_BR-faber-medium.onnx modelo/pt_BR-faber-medium.onnx.json /app/modelo/
+RUN mkdir -p /app/modelo && python3 -c "import urllib.request; urllib.request.urlretrieve('https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx','/app/modelo/pt_BR-faber-medium.onnx'); urllib.request.urlretrieve('https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/faber/medium/pt_BR-faber-medium.onnx.json','/app/modelo/pt_BR-faber-medium.onnx.json')"
 COPY servidor.py /app/
 ENV PIPER_BIN=/usr/local/bin/piper \
     PIPER_MODEL=/app/modelo/pt_BR-faber-medium.onnx \
