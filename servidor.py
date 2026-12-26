@@ -29,9 +29,11 @@ FFMPEG_BIN = os.environ.get("FFMPEG_BIN", "ffmpeg")
 MAX_CHARS = 320          # mesmo limite do endpoint atual /api/voz
 TIMEOUT_S = 45           # teto por síntese; estourar -> 504 rápido
 CACHE_MAX = 128
+FILA_MAX = 8             # pedidos em síntese ou espera; acima disso -> 503
 _cache: dict[str, bytes] = {}
 _cache_lock = threading.Lock()
 _synth_lock = threading.Lock()  # Piper é CPU; uma síntese por vez
+_fila = threading.BoundedSemaphore(FILA_MAX)
 
 
 def sintetizar(texto: str) -> bytes:
@@ -78,6 +80,8 @@ def sintetizar(texto: str) -> bytes:
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 15  # cliente parado não segura a conexão
+
     def _cors(self) -> None:
         # CORS (21/12/2026): o app roda em outra origem (site/APK
         # WebView) e o navegador bloqueava ler o áudio sem isto —
@@ -116,6 +120,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"erro": "rota não encontrada"})
         try:
             tamanho = int(self.headers.get("Content-Length", "0"))
+            if tamanho < 0:
+                raise ValueError("Content-Length negativo")
             dados = json.loads(self.rfile.read(min(tamanho, 8192)) or b"{}")
             texto = str(dados.get("texto", "")).strip()
         except Exception:
@@ -124,6 +130,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"erro": "campo texto vazio"})
         if len(texto) > MAX_CHARS:
             return self._json(413, {"erro": f"máximo {MAX_CHARS} caracteres"})
+        if not _fila.acquire(blocking=False):
+            return self._json(503, {"erro": "voz ocupada, tenta de novo"})
         inicio = time.time()
         try:
             audio = sintetizar(texto)
@@ -133,6 +141,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # sem segredo no log
             print(f"erro chars={len(texto)} tipo={type(e).__name__}", flush=True)
             return self._json(500, {"erro": "falha na síntese"})
+        finally:
+            _fila.release()
         print(f"ok chars={len(texto)} bytes={len(audio)} "
               f"seg={time.time()-inicio:.2f}", flush=True)
         self.send_response(200)
